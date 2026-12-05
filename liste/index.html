@@ -1,0 +1,161 @@
+TEST<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Liste</title>
+<!-- Liste › Vasiyet açma sayfası. Apps Script projesinde "sayfa.html" olarak durur (web uygulaması adresi açılınca gelir);
+     istenirse düz web sayfası olarak da (API adresiyle) yayınlanabilir. Kaynağı: Uygulamalarım/Liste/sayfa/index.html.
+     Bağlantı: #<kimlik> (süre dolunca alıcıya giden maildeki). Alıcı, bırakanın sorusunu cevaplar; anahtar cevaptan
+     tarayıcıda türetilir (PBKDF2-SHA256, 300 000 tur, tuz = kimlik) ve liste burada çözülür. Cevap hiçbir sunucuya gitmez. -->
+<style>
+:root{--bg:#0a1429;--card:#12203d;--line:#22365e;--text:#eef2fa;--muted:#93a3c2;--gold:#e3b64f;--danger:#ff7a7a}
+@media (prefers-color-scheme: light){:root{--bg:#eef2f8;--card:#fff;--line:#d6deec;--text:#0d1a33;--muted:#5d6b86;--gold:#b8860b;--danger:#c0392b}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Noto Sans Arabic",sans-serif}
+main{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 32px) 20px 48px}
+h1{margin:0 0 18px;font-size:32px;font-weight:800;letter-spacing:-.5px}
+h1 span{color:var(--gold)}
+p{font-size:17px;line-height:1.5;margin:0 0 12px}
+.muted{color:var(--muted);font-size:14px}
+#q{font-weight:700}
+form{display:none;margin:16px 0}
+form.on{display:block}
+input{display:block;width:100%;height:50px;margin:0 0 10px;padding:0 14px;border-radius:14px;border:1px solid var(--line);
+  background:var(--card);color:var(--text);font-size:17px;outline:none;-webkit-appearance:none}
+input:focus{border-color:var(--gold)}
+button{width:100%;height:50px;border:0;border-radius:14px;background:var(--gold);color:#0d1a33;font-size:17px;font-weight:700}
+button:disabled{opacity:.5}
+#err{color:var(--danger);min-height:1.5em}
+ul{list-style:none;margin:16px 0;padding:0}
+li{padding:12px 14px;margin:0 0 8px;border-radius:14px;background:var(--card);border:1px solid var(--line);
+  font-size:17px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main>
+  <h1><span id="t"></span><span>.</span></h1>
+  <p id="msg"></p>
+  <p id="q" dir="auto"></p>
+  <form id="f" autocomplete="off">
+    <input id="a" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" dir="auto">
+    <p id="err" class="muted"></p>
+    <button id="go" type="submit"></button>
+  </form>
+  <ul id="items"></ul>
+  <p id="foot" class="muted"></p>
+</main>
+<script>
+(function(){
+"use strict";
+var API="https://script.google.com/macros/s/AKfycbziEZ2-sKsg1WZx4L0Jw0SjU9zmgddewbGwF8qI9B4SrQGzR0j-lxV0IowlMuOAsBFnvw/exec";
+var ROUNDS=300000;   // uygulamadaki (ContentView.swift › Legacy.derive) ile aynı olmalı
+var T={
+  tr:{t:"Liste",load:"Açılıyor…",bad:"Bu bağlantı eksik ya da bozuk. Maildeki bağlantının tamamını kullan.",
+      wait:"Bu not henüz kilitli.",none:"Bu not artık yok: sahibi kapatmış.",net:"Bağlanılamadı. İnternetini kontrol edip sayfayı yenile.",
+      ask:function(n){return n+" sana son bir not bıraktı. Açmak için sorusunu cevapla:"},ph:"Cevabın",go:"Notu aç",
+      busy:"Açılıyor…",wrong:"Cevap tutmadı. Büyük-küçük harf ve boşluk önemli değil; başka bir yazılışla dene.",
+      intro:function(n,d){return n+" sana bunları bıraktı ("+d+"):"},empty:"Not boştu.",
+      oldIntro:function(d){return "Sana bırakılan liste ("+d+"):"},fail:"Liste çözülemedi. Bağlantının tamamını kullandığından emin ol.",
+      foot:"Bu not resmî bir vasiyet değildir; beklenmedik bir durumda geride kalanlara son bir not bırakmak içindir. Uçtan uca şifrelidir: biz içeriği göremeyiz."},
+  en:{t:"List",load:"Opening…",bad:"This link is incomplete or broken. Use the whole link from the email.",
+      wait:"This note is still locked.",none:"This note no longer exists: its owner turned it off.",net:"Couldn't connect. Check your internet and reload the page.",
+      ask:function(n){return n+" left you a last note. To open it, answer their question:"},ph:"Your answer",go:"Open the note",
+      busy:"Opening…",wrong:"That answer didn't work. Capitals and spaces don't matter; try another spelling.",
+      intro:function(n,d){return n+" left you this ("+d+"):"},
+      oldIntro:function(d){return "The list left for you ("+d+"):"},fail:"The list couldn't be decrypted. Make sure you used the whole link.",empty:"The note was empty.",
+      foot:"This note is not a legal will; it's a way to leave a last note for loved ones in case something unexpected happens. It's end-to-end encrypted: we can't see its contents."},
+  ru:{t:"Список",load:"Открываем…",bad:"Ссылка неполная или повреждена. Используйте ссылку из письма целиком.",
+      wait:"Эта записка пока закрыта.",none:"Этой записки больше нет: владелец её выключил.",net:"Не удалось подключиться. Проверьте интернет и обновите страницу.",
+      ask:function(n){return n+" оставил(а) вам последнюю записку. Чтобы открыть её, ответьте на вопрос:"},ph:"Ваш ответ",go:"Открыть записку",
+      busy:"Открываем…",wrong:"Ответ не подошёл. Регистр и пробелы не важны; попробуйте написать иначе.",
+      intro:function(n,d){return n+" оставил(а) вам это ("+d+"):"},empty:"Записка была пустой.",
+      oldIntro:function(d){return "Список, оставленный вам ("+d+"):"},fail:"Не удалось расшифровать список. Убедитесь, что использовали ссылку целиком.",
+      foot:"Эта записка не является юридическим завещанием; это способ оставить близким последние слова на случай непредвиденного. Она зашифрована сквозным шифрованием: мы не видим содержимого."},
+  ar:{t:"القائمة",load:"جارٍ الفتح…",bad:"هذا الرابط ناقص أو تالف. استخدم الرابط كاملًا من الرسالة.",
+      wait:"هذه الملاحظة ما زالت مقفلة.",none:"هذه الملاحظة لم تعد موجودة: أوقفها صاحبها.",net:"تعذّر الاتصال. تحقّق من الإنترنت وأعد تحميل الصفحة.",
+      ask:function(n){return n+" ترك لك ملاحظة أخيرة. لفتحها أجب عن سؤاله:"},ph:"جوابك",go:"افتح الملاحظة",
+      busy:"جارٍ الفتح…",wrong:"الجواب غير صحيح. الأحرف الكبيرة والمسافات لا تهم؛ جرّب كتابة أخرى.",
+      intro:function(n,d){return n+" ترك لك هذا ("+d+"):"},empty:"كانت الملاحظة فارغة.",
+      oldIntro:function(d){return "القائمة التي تُركت لك ("+d+"):"},fail:"تعذّر فك تشفير القائمة. تأكّد من استخدام الرابط كاملًا.",
+      foot:"هذه الملاحظة ليست وصية قانونية؛ إنها وسيلة لترك كلمة أخيرة للأحبّة إذا حدث أمر غير متوقع. وهي مشفّرة من طرف إلى طرف: لا نستطيع رؤية محتواها."}
+};
+var lang=((navigator.languages&&navigator.languages[0])||navigator.language||"en").slice(0,2).toLowerCase();
+if(!T[lang])lang="en";
+var L=T[lang],$=function(i){return document.getElementById(i)};
+function setLang(l){lang=T[l]?l:lang;L=T[lang];document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr";
+  $("t").textContent=L.t;document.title=L.t;$("foot").textContent=L.foot;$("a").placeholder=L.ph;$("go").textContent=L.go}
+function say(k){$("msg").textContent=L[k]}
+function unb64(s){s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";var b=atob(s),a=new Uint8Array(b.length);
+  for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a}
+// cevabı uygulamadakiyle aynı biçime getir: büyük-küçük harf, boşluk, noktalama ve Türkçe harf farkı önemsiz
+function norm(s){return String(s).normalize("NFKC").toLocaleLowerCase("tr").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ı/g,"i").replace(/[^\p{L}\p{N}]/gu,"")}
+setLang(lang);say("load");
+var GS=(typeof google!=="undefined"&&google.script)?google.script:null;
+function hash(cb){if(GS)GS.url.getLocation(function(l){cb(String(l.hash||""))});else cb(String(location.hash||""))}
+function getBlob(id){
+  if(GS)return new Promise(function(ok,no){GS.run.withSuccessHandler(ok).withFailureHandler(no).acBlob(id)});
+  return fetch(API+"?id="+encodeURIComponent(id),{cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer"}).then(function(r){return r.json()});
+}
+function derive(answer,id){
+  var enc=new TextEncoder();
+  return crypto.subtle.importKey("raw",enc.encode(norm(answer)),"PBKDF2",false,["deriveKey"])
+    .then(function(k){return crypto.subtle.deriveKey({name:"PBKDF2",salt:enc.encode(id),iterations:ROUNDS,hash:"SHA-256"},
+      k,{name:"AES-GCM",length:256},false,["decrypt"])});
+}
+function showItems(o,head){
+  var ul=$("items"),its=Array.isArray(o.items)?o.items:[];
+  $("msg").textContent=head;
+  if(!its.length){var p=document.createElement("li");p.textContent=L.empty;ul.appendChild(p)}
+  its.forEach(function(t){var li=document.createElement("li");li.dir="auto";li.textContent=String(t);ul.appendChild(li)});
+}
+function day(ts){try{return new Date(ts).toLocaleDateString(lang,{day:"numeric",month:"long",year:"numeric"})}catch(x){return ""}}
+// 0.2 (2)–(3) bağlantısı (#<kimlik>.<anahtar>, alıcıya önceden gönderilmişti): anahtar bağlantıda, soru yok
+function oldOpen(id,k){
+  var key;try{key=unb64(k)}catch(e){say("bad");return}
+  getBlob(id).then(function(r){
+    if(!r.ok){say(r.err==="wait"?"wait":r.err==="none"?"none":"net");return}
+    var all=unb64(r.blob);
+    return crypto.subtle.importKey("raw",key,{name:"AES-GCM"},false,["decrypt"])
+      .then(function(c){return crypto.subtle.decrypt({name:"AES-GCM",iv:all.slice(0,12)},c,all.slice(12))})
+      .then(function(buf){var o=JSON.parse(new TextDecoder().decode(buf));setLang(o.lang);showItems(o,L.oldIntro(day(o.at||r.sent)))},
+        function(){say("fail")});
+  }).catch(function(){say("net")});
+}
+hash(function(h){
+var m=/^#?(v[a-z0-9]{20,64})(?:\.([A-Za-z0-9_-]{43}))?$/.exec(h);
+if(!m){say("bad");return}
+var id=m[1];
+if(m[2]){oldOpen(id,m[2]);return}
+getBlob(id)
+  .then(function(r){
+    if(!r.ok){say(r.err==="wait"?"wait":r.err==="none"?"none":"net");return}
+    setLang(r.lang);   // notu bırakanın dili
+    var name=String(r.name||""),all=unb64(r.blob),iv=all.slice(0,12),data=all.slice(12);
+    $("msg").textContent=L.ask(name);$("q").textContent=String(r.q||"");
+    $("f").classList.add("on");$("a").focus();
+    $("f").addEventListener("submit",function(e){
+      e.preventDefault();
+      var v=$("a").value;if(!norm(v))return;
+      $("go").disabled=true;$("go").textContent=L.busy;$("err").textContent="";
+      derive(v,id)
+        .then(function(k){return crypto.subtle.decrypt({name:"AES-GCM",iv:iv},k,data)})
+        .then(function(buf){
+          var o=JSON.parse(new TextDecoder().decode(buf));
+          $("f").classList.remove("on");$("q").textContent="";
+          showItems(o,L.intro(name,day(o.at||r.sent)));
+        },function(){
+          $("err").textContent=L.wrong;$("go").disabled=false;$("go").textContent=L.go;$("a").select();
+        });
+    });
+  })
+  .catch(function(){say("net")});
+});
+})();
+</script>
+</body>
+</html>
